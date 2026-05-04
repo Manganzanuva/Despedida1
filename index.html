@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Misión Secreta: Despedida</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root {
+            --color-principal: #ff4d94; 
+            --color-negro: #1a1a1a;
+            --color-fondo: #f4f4f4;
+            --color-acierto: #2ecc71;
+            --color-error: #e74c3c;
+        }
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Courier New', Courier, monospace; overflow: hidden; background: var(--color-negro); }
+
+        /* --- PANTALLA INTRODUCCIÓN --- */
+        #intro-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--color-negro); color: white;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 9999; transition: transform 0.8s cubic-bezier(0.77, 0, 0.175, 1);
+            padding: 20px; box-sizing: border-box; text-align: center;
+        }
+        .briefing-box {
+            max-width: 600px; border: 1px solid #444; padding: 30px;
+            background: rgba(255,255,255,0.05); box-shadow: 0 0 20px rgba(255, 77, 148, 0.2);
+        }
+        .confidencial-stamp {
+            color: var(--color-principal); border: 3px solid var(--color-principal);
+            display: inline-block; padding: 5px 15px; font-weight: bold;
+            text-transform: uppercase; margin-bottom: 20px; transform: rotate(-5deg);
+        }
+        #btn-start {
+            margin-top: 30px; padding: 15px 40px; background: var(--color-principal);
+            color: white; border: none; cursor: pointer; font-weight: bold;
+            font-size: 1.2rem; letter-spacing: 2px; text-transform: uppercase; font-family: 'Courier New', Courier, monospace;
+        }
+
+        /* --- INTERFAZ JUEGO --- */
+        #game-interface { display: flex; flex-direction: column; height: 100vh; background: var(--color-fondo); font-family: sans-serif; }
+        #challenge-panel { padding: 15px; background: white; border-bottom: 3px solid var(--color-principal); text-align: center; z-index: 100; max-height: 60%; overflow-y: auto; }
+        #map { flex-grow: 1; z-index: 1; }
+
+        /* --- COMPONENTES --- */
+        .btn-check { padding: 15px; background: var(--color-principal); color: white; border: none; border-radius: 12px; font-weight: bold; width: 100%; margin-top: 15px; cursor: pointer; font-size: 1rem; }
+        .step-label { color: var(--color-principal); font-weight: 800; font-size: 0.8rem; text-transform: uppercase; }
+        .music-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 15px 0; }
+        .music-btn { background: #eee; padding: 15px 5px; border-radius: 10px; text-decoration: none; color: black; font-weight: bold; font-size: 0.8rem; text-align: center;}
+        .madlibs-grid { text-align: left; display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+        .madlibs-grid input, .advice-input { padding: 12px; border: 1px solid #ddd; border-radius: 8px; width: 100%; box-sizing: border-box; font-size: 16px; }
+        .quiz-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0; }
+        .photo-option { width: 100%; aspect-ratio: 1/1; border: 4px solid #eee; border-radius: 10px; object-fit: cover; }
+        .photo-option.correct { border-color: var(--color-acierto); border-width: 6px; }
+        .photo-option.wrong { border-color: var(--color-error); opacity: 0.6; }
+        .word-res { color: var(--color-principal); font-weight: bold; text-decoration: underline; }
+        
+        .video-wrapper { position: relative; width: 100%; padding-bottom: 56.25%; height: 0; margin-top: 10px; border-radius: 8px; overflow: hidden; background: #000; }
+        .video-wrapper iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none; }
+    </style>
+</head>
+<body>
+
+<div id="intro-screen">
+    <div class="briefing-box">
+        <div class="confidencial-stamp">Altamente Confidencial</div>
+        <h1 style="font-size: 1.8rem; margin-bottom: 10px;">MISIÓN DESPEDIDA DE SOLTERA</h1>
+        <p style="color: #ccc; line-height: 1.6; font-size: 1rem;">
+            Un viaje estratégico por el corazón de la capital.<br>
+            Desbloquea la ruta superando los desafíos de la novia.
+        </p>
+        <hr style="border-color: #333; margin: 25px 0;">
+        <div style="text-align: left; font-size: 0.85rem; color: #aaa; line-height: 1.4;">
+            <strong>OBJETIVO:</strong> Completar el despliegue en los puntos clave de Madrid.<br><br>
+            <strong>PROCEDIMIENTO:</strong> Tras cada prueba superada, se revelará la ubicación del siguiente punto de extracción en el mapa táctico.<br><br>
+            <strong>AVISO:</strong> Esta información es sensible. Solo para ojos de la novia y su unidad operativa.
+        </div>
+        <button id="btn-start" onclick="document.getElementById('intro-screen').style.transform='translateY(-100%)'">EMPEZAR</button>
+    </div>
+</div>
+
+<div id="game-interface">
+    <div id="challenge-panel"><div id="content-box"></div></div>
+    <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const getImg = (id) => `https://lh3.googleusercontent.com/d/${id}`;
+    const getDriveVid = (id) => `https://drive.google.com/file/d/${id}/preview`;
+
+    let currentStep = 0;
+    let currentRonda = 0;
+
+    const misPruebas = [
+        { 
+            barrio: "CHUECA", coords: [40.4225, -3.6968], tipo: "musica",
+            titulo: "PRUEBA 1: EL HILO MUSICAL",
+            instruccion: "¿Qué canción he elegido para ti? Adivina quién eligió cada una.",
+            links: ["2HTJmYFnPI0", "-CepAYN0WyM", "zMtIHiq4sNQ", "m0E9HRHv7ps", "XLGKH6L93F0", "Ocm1Dsbazxk"] 
+        },
+        { 
+            barrio: "ARGÜELLES", coords: [40.4308, -3.7150], tipo: "madlibs",
+            titulo: "PRUEBA 2: PALABRAS ALEATORIAS",
+            instruccion: "Rellena los conceptos sin leer la historia:",
+            fields: ["Adjetivo", "Adjetivo", "Sustantivo", "Sustantivo", "Parte del cuerpo", "Verbo Infinitivo", "Verbo Infinitivo", "Verbo Pasado", "Lugar", "Comida", "Comida", "Sonido", "Famoso/a", "Profesión", "Objeto", "Emoción", "Número", "Sustantivo", "Adjetivo"]
+        },
+        { 
+            barrio: "BRUNCHIT (María de Molina)", coords: [40.4367, -3.6836], tipo: "quiz",
+            titulo: "PRUEBA 3: ¿CONOCES SU CUERPO?",
+            instruccion: "Ronda <span id='rn'>1</span>/5: ¿Cuál es su parte del cuerpo?",
+            rondas: [
+                { fotos: ["1WSVT14CO6Rk9yCEhxGT4Fnb2DiJEabkc", "1YlrYyQYYDlkoONbl6tNenwusUSJIc8S-", "1nAv1iQq993ZpRwuOI2Xf5GqLCuidDnww", "1cC51sOYvqEZboqQdlws5RYkNBHH0hvyd"], correcta: 0 },
+                { fotos: ["1oRyYvhG7Vx4h6PtU5-tgc0v0HOQj3Vnx", "1-3SpZgcBL1Q5iIlCg3oXs0idtBTBnzM8", "13ruLXPt5TdkLoTLQsbde4i_6lPqM_kRr", "1zNZvVKydbi2McF2cSL_-KW5T3Xg0An_-"], correcta: 3 },
+                { fotos: ["1azMTCCZtUHkKdtoagzjDkuE7ryT1kx4W", "1BdKiA63ycIAsvURzYW_3P_R51F_LJgbh", "155g-n6cMebkzGSqmTQS9unQGw-ifk-3_", "1Mal4jI9ymEvixL2NzMqx_VUzawl4dIRM"], correcta: 1 },
+                { fotos: ["1fxfZouiwpkSHJ6bSgSssQ13u05hP2DVX", "1hmvMeGlxmuC6NBQvVKl3v3K4TxDLTnA-", "1IWIY2EmUmhCiPzf8WZmcUwMPN_1v7CEu", "1bq8uM-ysefe-6hhp4Ba7lQM7Vg8yTI7r"], correcta: 0 },
+                { fotos: ["1aebq23Xin3uW5Wm2qPedSCo-veAwcU5h", "1B7p9A5PCQy12FK6BvQXYmXxEvjN2rD6g", "1jfZ6Vuu3iO68w-hc1eitk0-mOhs23k73", "1mP3jmO0sP3MSYYvlfjrIgtTBdYXYK2Tp"], correcta: 1 }
+            ]
+        },
+        { 
+            barrio: "HOTEL EUROSTARS (Pza. Castilla)", coords: [40.4722, -3.6888], tipo: "video",
+            titulo: "PRUEBA 4: ¿MENTES CONECTADAS?",
+            instruccion: "Adivina las respuestas del novio. Dale al play y pausa para contestar cada pregunta.",
+            driveId: "1859VQlBkOYZmzT0JfagOAJ4Od2wcOBKF" 
+        },
+        {
+            barrio: "TETUÁN (Base Secreta)", coords: [40.4605, -3.6981], tipo: "consejos",
+            titulo: "PRUEBA 5: DE MÍ PARA MÍ",
+            instruccion: "Escribe 5 consejos para tu 'yo' del futuro cuando ya lleves unos años casada:"
+        }
+    ];
+
+    const map = L.map('map', { zoomControl: false }).setView([40.4168, -3.7038], 13);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+    function updateUI() {
+        const data = misPruebas[currentStep];
+        const container = document.getElementById('content-box');
+        let html = `<span class="step-label">${data.titulo}</span><p style="margin:10px 0; font-size:0.9rem;">${data.instruccion}</p>`;
+
+        if (data.tipo === "musica") {
+            html += `<div class="music-grid">` + data.links.map((id, i) => `<a href="https://youtube.com/watch?v=${id}" target="_blank" class="music-btn">🎵 ${i+1}</a>`).join('') + `</div>`;
+            html += `<button class="btn-check" onclick="unlockMarker()">PRUEBA SUPERADA ✅</button>`;
+        } 
+        else if (data.tipo === "madlibs") {
+            html += `<div class="madlibs-grid">` + data.fields.map((f, i) => `<input type="text" id="w-${i}" placeholder="${f}">`).join('') + `</div>`;
+            html += `<button class="btn-check" onclick="showStory()">GENERAR HISTORIA ✨</button>`;
+        }
+        else if (data.tipo === "quiz") {
+            const r = data.rondas[currentRonda];
+            html = html.replace("<span id='rn'>1</span>", currentRonda + 1);
+            html += `<div class="quiz-grid">` + r.fotos.map((id, i) => `<img src="${getImg(id)}" class="photo-option" onclick="checkPhoto(this,${i},${r.correcta})">`).join('') + `</div>`;
+            html += `<button id="bn" class="btn-check" style="display:none; background:black;" onclick="nextRonda()">SIGUIENTE RONDA ➡️</button>`;
+            html += `<button id="bf" class="btn-check" style="display:none" onclick="unlockMarker()">FINALIZAR PRUEBA ✅</button>`;
+        }
+        else if (data.tipo === "video") {
+            html += `<div class="video-wrapper"><iframe src="${getDriveVid(data.driveId)}" allow="autoplay"></iframe></div>`;
+            html += `<button class="btn-check" onclick="unlockMarker()">PRUEBA SUPERADA ✅</button>`;
+        }
+        else if (data.tipo === "consejos") {
+            html += `<div class="madlibs-grid">` + [1,2,3,4,5].map(n => `<input type="text" class="advice-input" placeholder="Consejo ${n}...">`).join('') + `</div>`;
+            html += `<button class="btn-check" onclick="unlockMarker()">GUARDAR EN LA CÁPSULA DEL TIEMPO 🔒</button>`;
+        }
+        
+        container.innerHTML = html;
+        container.scrollTop = 0;
+    }
+
+    function showStory() {
+        const w = [];
+        for(let i=0; i<19; i++) {
+            const val = document.getElementById(`w-${i}`).value || "_______";
+            w.push(`<span class="word-res">${val}</span>`);
+        }
+        const historia = `“Todo comenzó la mañana de la boda, cuando la novia se despertó sintiéndose increíblemente ${w[0]} pero también un poco ${w[1]}.<br><br>Lo primero que hizo fue abrazar su querido ${w[2]}, aunque accidentalmente tiró un ${w[3]} sobre su ${w[4]}.<br><br>Decidió que lo mejor era ${w[5]} y luego ${w[6]} para relajarse, pero en lugar de eso, todo se complicó cuando alguien ${w[7]} sin previo aviso.<br><br>Horas más tarde, en ${w[8]}, los invitados empezaron a llegar mientras comían ${w[9]} y ${w[10]} como si no hubiera un mañana.<br><br>De repente, se escuchó un fuerte “${w[11]}” y apareció ${w[12]} vestido/a de ${w[13]}, sosteniendo un ${w[14]}.<br><br>La novia, llena de ${w[15]}, no sabía si reír o llorar, así que decidió hacer ambas cosas durante ${w[16]} minutos seguidos.<br><br>Al final, todo salió mejor de lo esperado, aunque nadie pudo olvidar el momento en el que el ${w[17]} empezó a volar por el aire.<br><br>Y así fue como la boda más ${w[18]} de la historia terminó siendo absolutamente perfecta.”`;
+
+        document.getElementById('content-box').innerHTML = `
+            <span class="step-label">RESULTADO DEL BRIEFING</span>
+            <div style="text-align:left; font-size:1.05rem; line-height:1.5; background:#fff0f6; padding:15px; border-radius:10px; margin:10px 0;">${historia}</div>
+            <button class="btn-check" onclick="unlockMarker()">PRUEBA SUPERADA ✅</button>
+        `;
+    }
+
+    function unlockMarker() {
+        const data = misPruebas[currentStep];
+        L.marker(data.coords).addTo(map).bindPopup(`<b>Punto Revelado:</b> ${data.barrio}`).openPopup();
+        map.flyTo(data.coords, 16);
+        
+        document.getElementById('content-box').innerHTML = `
+            <span class="step-label">📍 COORDENADAS RECIBIDAS</span>
+            <p>El punto ha sido marcado en tu radar táctico.</p>
+            <button class="btn-check" style="background:black" onclick="avanzarPrueba()">SIGUIENTE DESAFÍO ➡️</button>
+        `;
+    }
+
+    function avanzarPrueba() {
+        currentStep++;
+        if (currentStep < misPruebas.length) {
+            updateUI();
+        } else {
+            document.getElementById('content-box').innerHTML = `
+                <div style="padding:20px;">
+                    <h2 style="color:var(--color-principal); margin-bottom:10px;">¡MISIÓN COMPLETADA!</h2>
+                    <p style="font-size:0.9rem; line-height:1.4;">Has superado todos los niveles del protocolo de despedida.<br><br>Todas las localizaciones han sido desbloqueadas en el mapa.</p>
+                    <div class="confidencial-stamp" style="margin-top:20px; transform:rotate(0deg);">AGENTE LISTA</div>
+                </div>`;
+        }
+    }
+
+    function checkPhoto(el, s, c) {
+        if (document.querySelector('.photo-option.correct')) return;
+        if (s === c) { el.classList.add('correct'); } 
+        else { el.classList.add('wrong'); document.querySelectorAll('.photo-option')[c].classList.add('correct'); }
+        if (currentRonda < 4) document.getElementById('bn').style.display='block';
+        else document.getElementById('bf').style.display='block';
+    }
+
+    function nextRonda() { currentRonda++; updateUI(); }
+
+    updateUI();
+</script>
+</body>
+</html>
